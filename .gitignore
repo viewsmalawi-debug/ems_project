@@ -1,0 +1,25 @@
+# Secrets — never commit these
+firebase-service-account.json
+*.env
+.env
+.env.*
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+*.egg-info/
+
+# Local database (if you ever run with SQLite locally instead of Postgres)
+*.db
+environment.db
+
+# Uploaded user content (shouldn't be in git regardless of storage backend)
+static/images/uploads/*
+!static/images/uploads/.gitkeep
+
+# Editor/OS cruft
+.vscode/
+.idea/
+.DS_Store

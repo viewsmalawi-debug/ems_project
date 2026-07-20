@@ -1,0 +1,453 @@
+{% extends "layout.html" %}
+{% block title %}Manage Users{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h3 class="mb-0"><i class="bi bi-people"></i> Manage Users</h3>
+    <span class="text-muted small">{{ users|length }} accounts</span>
+  </div>
+  <div class="d-flex gap-2">
+    {% if current_user.role == 'super_admin' %}
+    {% set pending_count = users | selectattr('account_status','eq','pending_approval') | list | length %}
+    <a href="{{ url_for('pending_admins') }}" class="btn btn-warning btn-sm position-relative">
+      <i class="bi bi-person-check"></i> Admin Approvals
+      {% if pending_count > 0 %}
+      <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+        {{ pending_count }}
+      </span>
+      {% endif %}
+    </a>
+    {% endif %}
+    <!-- Search/filter -->
+    <input type="text" class="form-control form-control-sm" id="userSearch"
+           placeholder="Search users…" style="width:180px" oninput="filterUsers()">
+    <select class="form-select form-select-sm" id="roleFilter" style="width:130px" onchange="filterUsers()">
+      <option value="">All roles</option>
+      <option value="citizen">Citizens</option>
+      <option value="admin">Admins</option>
+      {% if current_user.role == 'super_admin' %}
+      <option value="super_admin">Super Admin</option>
+      {% endif %}
+    </select>
+    <select class="form-select form-select-sm" id="statusFilter" style="width:140px" onchange="filterUsers()">
+      <option value="">All statuses</option>
+      <option value="active">Active</option>
+      <option value="pending_approval">Pending</option>
+      <option value="rejected">Rejected</option>
+    </select>
+  </div>
+</div>
+
+<!-- Pending admins banner (if any) -->
+{% set pending = users | selectattr('account_status','eq','pending_approval') | list %}
+{% if pending %}
+<div class="alert alert-warning d-flex align-items-center mb-3">
+  <i class="bi bi-hourglass-split me-2 fs-5"></i>
+  <div>
+    <strong>{{ pending|length }} admin registration(s) awaiting approval.</strong>
+    Review them below or visit the
+    <a href="{{ url_for('pending_admins') }}" class="alert-link">Admin Approvals page</a>.
+  </div>
+</div>
+{% endif %}
+
+<div class="card shadow-sm">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0" id="usersTable">
+        <thead class="table-dark">
+          <tr>
+            <th>#</th>
+            <th>User</th>
+            <th>Role</th>
+            <th>District / Dept</th>
+            <th>Status</th>
+            <th>Joined</th>
+            <th>Reports</th>
+            <th class="text-end">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for user in users %}
+          <tr data-role="{{ user.role }}" data-status="{{ user.account_status }}"
+              data-search="{{ user.username }} {{ user.email }} {{ user.district or '' }} {{ user.department or '' }}"
+              {% if user.account_status == 'pending_approval' %}class="table-warning"
+              {% elif user.account_status == 'rejected' %}class="table-secondary"{% endif %}>
+            <td class="text-muted small">{{ user.id }}</td>
+            <td>
+              <strong>{{ user.username }}</strong><br>
+              <span class="text-muted small">{{ user.email }}</span>
+            </td>
+            <td>
+              <span class="badge
+                {% if user.role == 'super_admin' %}bg-dark
+                {% elif user.role == 'admin' %}bg-danger
+                {% else %}bg-primary{% endif %}">
+                {% if user.role == 'super_admin' %}Super Admin
+                {% elif user.role == 'admin' %}Admin
+                {% else %}Citizen{% endif %}
+              </span>
+            </td>
+            <td class="small text-muted">
+              {% if user.district or user.department %}
+                {{ user.district or '' }}{% if user.district and user.department %}<br>{% endif %}
+                {% if user.department %}<em>{{ user.department }}</em>{% endif %}
+              {% else %}—{% endif %}
+            </td>
+            <td>
+              {% if user.account_status == 'active' %}
+                <span class="badge bg-success">Active</span>
+              {% elif user.account_status == 'pending_approval' %}
+                <span class="badge bg-warning text-dark">Pending</span>
+              {% else %}
+                <span class="badge bg-danger" title="{{ user.rejection_reason or '' }}">Rejected</span>
+              {% endif %}
+            </td>
+            <td class="small text-muted">{{ user.created_at.strftime('%d %b %Y') }}</td>
+            <td>{{ user.incidents|length }}</td>
+            <td class="text-end">
+              <div class="btn-group btn-group-sm">
+
+                {# ── Approve / Reject for pending admins ── #}
+                {% if user.role == 'admin' and user.account_status == 'pending_approval' %}
+                  <button class="btn btn-success" title="Approve"
+                          onclick="approveUser({{ user.id }}, '{{ user.username }}')">
+                    <i class="bi bi-check-lg"></i> Approve
+                  </button>
+                  <button class="btn btn-outline-danger" title="Reject"
+                          onclick="openRejectModal({{ user.id }}, '{{ user.username }}')">
+                    <i class="bi bi-x-lg"></i> Reject
+                  </button>
+                  {% if user.id_document_path %}
+                  <a href="{{ url_for('view_id_document', user_id=user.id) }}" target="_blank"
+                     class="btn btn-outline-primary" title="View ID">
+                    <i class="bi bi-file-earmark-person"></i>
+                  </a>
+                  {% endif %}
+
+                {# ── Active users ── #}
+                {% elif user.id != current_user.id and user.role != 'super_admin' %}
+                  {# Edit — admins can edit citizens; super_admin can edit anyone #}
+                  {% if current_user.role == 'super_admin' or user.role == 'citizen' %}
+                  <button class="btn btn-outline-primary" title="Edit"
+                          onclick="openEditModal(
+                            {{ user.id }}, '{{ user.username }}', '{{ user.email }}',
+                            '{{ user.role }}', '{{ user.district or '' }}',
+                            '{{ user.department or '' }}', '{{ user.account_status }}',
+                            '{{ user.phone_number or '' }}')">
+                    <i class="bi bi-pencil"></i>
+                  </button>
+                  <button class="btn btn-outline-secondary" title="Reset Password"
+                          onclick="openPasswordModal({{ user.id }}, '{{ user.username }}')">
+                    <i class="bi bi-key"></i>
+                  </button>
+                  {% endif %}
+
+                  {# Revoke active admin (super_admin only) #}
+                  {% if current_user.role == 'super_admin' and user.role == 'admin' and user.account_status == 'active' %}
+                  <button class="btn btn-outline-warning" title="Revoke access"
+                          onclick="openRejectModal({{ user.id }}, '{{ user.username }}')">
+                    <i class="bi bi-slash-circle"></i>
+                  </button>
+                  {% endif %}
+
+                  {# Re-approve rejected admin #}
+                  {% if user.account_status == 'rejected' %}
+                  <button class="btn btn-outline-success" title="Re-approve"
+                          onclick="approveUser({{ user.id }}, '{{ user.username }}')">
+                    <i class="bi bi-arrow-counterclockwise"></i>
+                  </button>
+                  {% endif %}
+
+                  {# Delete — admins can delete citizens; super_admin can delete admins too #}
+                  {% if current_user.role == 'super_admin' or user.role == 'citizen' %}
+                  <button class="btn btn-outline-danger" title="Delete"
+                          onclick="deleteUser({{ user.id }}, '{{ user.username }}')">
+                    <i class="bi bi-trash"></i>
+                  </button>
+                  {% endif %}
+
+                {% elif user.id == current_user.id %}
+                  <span class="text-muted small px-2">You</span>
+                {% endif %}
+
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ── Edit User Modal ── -->
+<div class="modal fade" id="editModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-pencil-square"></i> Edit User</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="edit-user-id">
+        <div class="mb-3">
+          <label class="form-label fw-bold">Username</label>
+          <input type="text" class="form-control" id="edit-username">
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold">Email</label>
+          <input type="email" class="form-control" id="edit-email">
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold">Phone Number <span class="text-muted small">(for SMS alerts)</span></label>
+          <input type="text" class="form-control" id="edit-phone"
+                 placeholder="+265999123456">
+          <div class="form-text">International format e.g. +265999123456. Leave blank to remove.</div>
+        </div>
+        <div id="edit-admin-fields">
+          <div class="row mb-3">
+            <div class="col-6">
+              <label class="form-label fw-bold">Role</label>
+              <select class="form-select" id="edit-role">
+                <option value="citizen">Citizen</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-bold">Status</label>
+              <select class="form-select" id="edit-status">
+                <option value="active">Active</option>
+                <option value="pending_approval">Pending</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </div>
+          </div>
+          <div class="row mb-3">
+            <div class="col-6">
+              <label class="form-label fw-bold">District</label>
+              <select class="form-select" id="edit-district">
+                <option value="">— None —</option>
+                {% for d in districts %}
+                <option value="{{ d }}">{{ d }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-bold">Department</label>
+              <select class="form-select" id="edit-department">
+                <option value="">— None —</option>
+                {% for dept in departments %}
+                <option value="{{ dept }}">{{ dept }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+        </div>
+        <div id="edit-feedback" class="alert d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="submitEdit()">
+          <i class="bi bi-save"></i> Save Changes
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Reset Password Modal ── -->
+<div class="modal fade" id="passwordModal" tabindex="-1">
+  <div class="modal-dialog modal-sm">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-key"></i> Reset Password</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted small">Set a new password for <strong id="pw-username"></strong>.</p>
+        <input type="hidden" id="pw-user-id">
+        <div class="mb-3">
+          <label class="form-label fw-bold">New Password</label>
+          <input type="password" class="form-control" id="new-password" placeholder="Min 6 characters">
+        </div>
+        <div class="mb-3">
+          <label class="form-label fw-bold">Confirm</label>
+          <input type="password" class="form-control" id="confirm-password">
+        </div>
+        <div id="pw-feedback" class="alert d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-warning" onclick="submitPasswordReset()">
+          <i class="bi bi-key"></i> Reset Password
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Reject / Revoke Modal ── -->
+<div class="modal fade" id="rejectModal" tabindex="-1">
+  <div class="modal-dialog modal-sm">
+    <div class="modal-content">
+      <div class="modal-header bg-danger text-white">
+        <h5 class="modal-title"><i class="bi bi-x-circle"></i> <span id="reject-modal-title">Reject User</span></h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p class="text-muted small">Reason for rejecting <strong id="reject-username"></strong> (optional):</p>
+        <input type="hidden" id="reject-user-id">
+        <textarea class="form-control" id="reject-reason" rows="2"
+                  placeholder="e.g. Invalid ID document, unverified credentials…"></textarea>
+        <div id="reject-feedback" class="alert d-none mt-2"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-danger" onclick="submitReject()">
+          Confirm Rejection
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const isSuperAdmin = {{ 'true' if current_user.role == 'super_admin' else 'false' }};
+
+// ── Filter ───────────────────────────────────────────────────────────
+function filterUsers() {
+  const q      = document.getElementById('userSearch').value.toLowerCase();
+  const role   = document.getElementById('roleFilter').value;
+  const status = document.getElementById('statusFilter').value;
+  document.querySelectorAll('#usersTable tbody tr').forEach(row => {
+    const matchQ      = !q      || row.dataset.search.toLowerCase().includes(q);
+    const matchRole   = !role   || row.dataset.role   === role;
+    const matchStatus = !status || row.dataset.status === status;
+    row.style.display = (matchQ && matchRole && matchStatus) ? '' : 'none';
+  });
+}
+
+// ── Feedback helpers ─────────────────────────────────────────────────
+function showFeedback(elId, msg, type='danger') {
+  const el = document.getElementById(elId);
+  el.className = `alert alert-${type}`;
+  el.textContent = msg;
+}
+
+// ── Approve ──────────────────────────────────────────────────────────
+function approveUser(id, name) {
+  if (!confirm(`Approve ${name}?`)) return;
+  fetch(`/admin/users/${id}/approve`, { method:'POST' })
+    .then(r => r.json())
+    .then(d => { if (d.success) location.reload(); else alert(d.error); });
+}
+
+// ── Reject / Revoke modal ────────────────────────────────────────────
+function openRejectModal(id, name) {
+  document.getElementById('reject-user-id').value = id;
+  document.getElementById('reject-username').textContent = name;
+  document.getElementById('reject-reason').value = '';
+  document.getElementById('reject-feedback').className = 'alert d-none';
+  new bootstrap.Modal(document.getElementById('rejectModal')).show();
+}
+
+function submitReject() {
+  const id     = document.getElementById('reject-user-id').value;
+  const reason = document.getElementById('reject-reason').value.trim();
+  fetch(`/admin/users/${id}/reject`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ reason })
+  }).then(r => r.json()).then(d => {
+    if (d.success) location.reload();
+    else showFeedback('reject-feedback', d.error);
+  });
+}
+
+// ── Edit modal ───────────────────────────────────────────────────────
+function openEditModal(id, username, email, role, district, department, status, phone) {
+  document.getElementById('edit-user-id').value  = id;
+  document.getElementById('edit-username').value = username;
+  document.getElementById('edit-email').value    = email;
+  document.getElementById('edit-phone').value    = phone || '';
+  document.getElementById('edit-feedback').className = 'alert d-none';
+
+  // Super admin fields (role, district, dept, status)
+  const adminFields = document.getElementById('edit-admin-fields');
+  if (isSuperAdmin) {
+    adminFields.style.display = 'block';
+    document.getElementById('edit-role').value       = role;
+    document.getElementById('edit-status').value     = status;
+    document.getElementById('edit-district').value   = district   || '';
+    document.getElementById('edit-department').value = department || '';
+  } else {
+    adminFields.style.display = 'none';
+  }
+
+  new bootstrap.Modal(document.getElementById('editModal')).show();
+}
+
+function submitEdit() {
+  const id = document.getElementById('edit-user-id').value;
+  const payload = {
+    username:     document.getElementById('edit-username').value,
+    email:        document.getElementById('edit-email').value,
+    phone_number: document.getElementById('edit-phone').value,
+  };
+  if (isSuperAdmin) {
+    payload.role       = document.getElementById('edit-role').value;
+    payload.account_status = document.getElementById('edit-status').value;
+    payload.district   = document.getElementById('edit-district').value;
+    payload.department = document.getElementById('edit-department').value;
+  }
+  fetch(`/admin/users/${id}/edit`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(payload)
+  }).then(r => r.json()).then(d => {
+    if (d.success) location.reload();
+    else showFeedback('edit-feedback', d.error);
+  });
+}
+
+// ── Password reset modal ─────────────────────────────────────────────
+function openPasswordModal(id, name) {
+  document.getElementById('pw-user-id').value = id;
+  document.getElementById('pw-username').textContent = name;
+  document.getElementById('new-password').value    = '';
+  document.getElementById('confirm-password').value = '';
+  document.getElementById('pw-feedback').className = 'alert d-none';
+  new bootstrap.Modal(document.getElementById('passwordModal')).show();
+}
+
+function submitPasswordReset() {
+  const id  = document.getElementById('pw-user-id').value;
+  const pw  = document.getElementById('new-password').value;
+  const cpw = document.getElementById('confirm-password').value;
+  if (pw !== cpw)        { showFeedback('pw-feedback', 'Passwords do not match.'); return; }
+  if (pw.length < 6)     { showFeedback('pw-feedback', 'Minimum 6 characters.'); return; }
+  fetch(`/admin/users/${id}/reset-password`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ password: pw })
+  }).then(r => r.json()).then(d => {
+    if (d.success) {
+      showFeedback('pw-feedback', d.message, 'success');
+      setTimeout(() => bootstrap.Modal.getInstance(document.getElementById('passwordModal')).hide(), 1500);
+    } else {
+      showFeedback('pw-feedback', d.error);
+    }
+  });
+}
+
+// ── Delete ───────────────────────────────────────────────────────────
+function deleteUser(id, name) {
+  if (!confirm(`Permanently delete ${name}?\n\nTheir incident reports will be preserved in the system.`)) return;
+  fetch(`/admin/users/${id}/delete`, { method:'POST' })
+    .then(r => r.json())
+    .then(d => { if (d.success) location.reload(); else alert(d.error); });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,288 @@
+{% extends "layout.html" %}
+{% block title %}SMS Alert Settings{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-9">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h3><i class="bi bi-phone"></i> SMS Alert Settings</h3>
+      <a href="{{ url_for('admin_dashboard') }}" class="btn btn-sm btn-outline-secondary">
+        <i class="bi bi-arrow-left"></i> Back
+      </a>
+    </div>
+
+    <!-- Status banner -->
+    {% if sms_enabled %}
+    <div class="alert alert-success d-flex align-items-center mb-4">
+      <i class="bi bi-check-circle-fill me-2 fs-5"></i>
+      <div>
+        <strong>SMS alerts are active</strong> via
+        <strong>{{ 'Twilio' if sms_provider == 'twilio' else "Africa's Talking" }}</strong>.
+        {% if sms_provider == 'africastalking' %}
+        Africa's Talking will automatically fall back to Twilio if configured.
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <div class="alert alert-warning d-flex align-items-center mb-4">
+      <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+      <div><strong>SMS alerts are not active.</strong>
+        Configure at least one provider below and save.</div>
+    </div>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('sms_settings') }}">
+
+      <!-- Provider selector -->
+      <div class="card shadow-sm mb-4">
+        <div class="card-header bg-dark text-white">
+          <strong><i class="bi bi-toggles"></i> SMS Provider</strong>
+        </div>
+        <div class="card-body">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="d-block p-3 border rounded-3 cursor-pointer
+                {% if sms_provider == 'africastalking' %}border-success bg-light{% endif %}"
+                style="cursor:pointer">
+                <input type="radio" name="sms_provider" value="africastalking"
+                       {% if sms_provider == 'africastalking' %}checked{% endif %}
+                       onchange="toggleProviderHints()">
+                <strong class="ms-2">Africa's Talking</strong>
+                <p class="text-muted small mb-0 mt-1">
+                  Best for Malawi. Free sandbox for testing. Requires live account
+                  for real numbers (~MK5,000 deposit).
+                  <a href="https://africastalking.com" target="_blank">Sign up</a>
+                </p>
+              </label>
+            </div>
+            <div class="col-md-6">
+              <label class="d-block p-3 border rounded-3 cursor-pointer
+                {% if sms_provider == 'twilio' %}border-primary bg-light{% endif %}"
+                style="cursor:pointer">
+                <input type="radio" name="sms_provider" value="twilio"
+                       {% if sms_provider == 'twilio' %}checked{% endif %}
+                       onchange="toggleProviderHints()">
+                <strong class="ms-2">Twilio</strong>
+                <p class="text-muted small mb-0 mt-1">
+                  Global provider. $15 free trial credit. Very reliable.
+                  Works immediately after signup.
+                  <a href="https://twilio.com" target="_blank">Sign up</a>
+                </p>
+              </label>
+            </div>
+          </div>
+          <div class="alert alert-info small mt-3 mb-0" id="at-hint">
+            <strong>Africa's Talking tip:</strong> In sandbox mode you must whitelist
+            each phone number under <em>Sandbox > Test Accounts</em> in your AT dashboard.
+            Leave Sender ID blank to use the shared short code (avoids registration delays).
+          </div>
+          <div class="alert alert-info small mt-3 mb-0" id="twilio-hint" style="display:none">
+            <strong>Twilio tip:</strong> Get your Account SID and Auth Token from
+            <a href="https://console.twilio.com" target="_blank">console.twilio.com</a>.
+            Buy a Twilio phone number (~$1/month) and use it as the From Number.
+          </div>
+        </div>
+      </div>
+
+      <!-- Africa's Talking credentials -->
+      <div class="card shadow-sm mb-4" id="at-section">
+        <div class="card-header bg-success text-white">
+          <strong>Africa's Talking Credentials</strong>
+        </div>
+        <div class="card-body row g-3">
+          <div class="col-md-6">
+            <label class="form-label fw-bold">Username</label>
+            <input type="text" class="form-control" name="at_username"
+                   value="{{ at_username }}" placeholder="sandbox  or  your_username">
+            <div class="form-text">Use <code>sandbox</code> for testing.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold">API Key</label>
+            <input type="password" class="form-control" name="at_api_key"
+                   placeholder="{% if at_username %}Leave blank to keep{% else %}Paste API key{% endif %}">
+            <div class="form-text">Dashboard → Settings → API Key.</div>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold">Sender ID <span class="text-muted small">(optional)</span></label>
+            <input type="text" class="form-control" name="at_sender_id"
+                   value="{{ at_sender_id }}" placeholder="Leave blank (recommended)">
+            <div class="form-text">
+              Leave blank to use the shared short code — avoids sender ID
+              registration delays with Malawi networks.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Twilio credentials -->
+      <div class="card shadow-sm mb-4" id="twilio-section" style="display:none">
+        <div class="card-header bg-primary text-white">
+          <strong>Twilio Credentials</strong>
+        </div>
+        <div class="card-body row g-3">
+          <div class="col-md-6">
+            <label class="form-label fw-bold">Account SID</label>
+            <input type="text" class="form-control" name="twilio_sid"
+                   value="{{ twilio_sid }}" placeholder="ACxxxxxxxxxxxxxxxx">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold">Auth Token</label>
+            <input type="password" class="form-control" name="twilio_token"
+                   placeholder="{% if twilio_sid %}Leave blank to keep{% else %}Paste auth token{% endif %}">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-bold">From Number</label>
+            <input type="text" class="form-control" name="twilio_from"
+                   value="{{ twilio_from }}" placeholder="+12345678900">
+            <div class="form-text">Your Twilio phone number in international format.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex gap-2 mb-4">
+        <button type="submit" class="btn btn-success">
+          <i class="bi bi-save"></i> Save Settings
+        </button>
+        {% if sms_enabled %}
+        <button type="button" class="btn btn-outline-primary" id="testBtn"
+                onclick="testSms()">
+          <i class="bi bi-send"></i> Send Test SMS
+        </button>
+        {% endif %}
+      </div>
+    </form>
+
+    <!-- SMS alert routing info -->
+    <div class="card border-0 bg-light mb-4">
+      <div class="card-body small">
+        <h6 class="fw-bold"><i class="bi bi-diagram-3 text-primary"></i> Who receives SMS alerts</h6>
+        <div class="row g-2 mt-1">
+          <div class="col-md-6">
+            <strong>Normal incidents:</strong>
+            Only the admin(s) whose district + department matches the incident.
+          </div>
+          <div class="col-md-6">
+            <strong>Emergency incidents (Wildfire, Poaching):</strong>
+            Matched admins + all super admins + system owner (<code>{{ config.OWNER_PHONE or 'not set' }}</code>).
+          </div>
+        </div>
+        <div class="mt-2">
+          <strong>Escalations:</strong> Level 1 re-notifies the matched admins.
+          Level 2 escalates to all super admins.
+        </div>
+      </div>
+    </div>
+
+    <!-- SMS delivery log -->
+    <div class="card shadow-sm">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <strong><i class="bi bi-journal-text"></i> Recent SMS Log</strong>
+        <button class="btn btn-sm btn-outline-secondary" onclick="refreshLog()">
+          <i class="bi bi-arrow-clockwise"></i> Refresh
+        </button>
+      </div>
+      <div id="sms-log-body">
+        {% if sms_log %}
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0 small">
+            <thead class="table-light">
+              <tr><th>Time</th><th>Provider</th><th>To</th><th>Message</th><th>Result</th></tr>
+            </thead>
+            <tbody>
+              {% for entry in sms_log %}
+              <tr class="{{ 'table-success' if entry.success else 'table-danger' }}">
+                <td class="text-muted">{{ entry.time }}</td>
+                <td><span class="badge bg-secondary">{{ entry.provider }}</span></td>
+                <td>{{ entry.phone }}</td>
+                <td>{{ entry.message }}</td>
+                <td>
+                  {% if entry.success %}
+                  <span class="text-success"><i class="bi bi-check-circle"></i> Sent</span>
+                  {% else %}
+                  <span class="text-danger" title="{{ entry.error }}">
+                    <i class="bi bi-x-circle"></i> Failed
+                    <small class="d-block text-muted">{{ entry.error }}</small>
+                  </span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="text-center text-muted py-4">
+          <i class="bi bi-journal-x d-block fs-2 mb-2"></i>
+          No SMS attempts yet. Send a test SMS to see results here.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+function toggleProviderHints() {
+  const provider = document.querySelector('input[name="sms_provider"]:checked').value;
+  document.getElementById('at-section').style.display    = provider === 'africastalking' ? '' : 'none';
+  document.getElementById('twilio-section').style.display = provider === 'twilio' ? '' : 'none';
+  document.getElementById('at-hint').style.display    = provider === 'africastalking' ? '' : 'none';
+  document.getElementById('twilio-hint').style.display = provider === 'twilio' ? '' : 'none';
+}
+
+function testSms() {
+  const btn = document.getElementById('testBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Sending...';
+  fetch("{{ url_for('test_sms') }}", { method: 'POST' })
+    .then(r => r.json())
+    .then(d => {
+      if (d.success) {
+        btn.className = 'btn btn-success';
+        btn.innerHTML = '<i class="bi bi-check-circle"></i> ' + d.message;
+        setTimeout(() => refreshLog(), 1500);
+      } else {
+        btn.className = 'btn btn-danger';
+        btn.innerHTML = '<i class="bi bi-x-circle"></i> Failed: ' + d.error;
+        setTimeout(() => refreshLog(), 1500);
+      }
+      setTimeout(() => {
+        btn.className = 'btn btn-outline-primary';
+        btn.innerHTML = '<i class="bi bi-send"></i> Send Test SMS';
+        btn.disabled = false;
+      }, 5000);
+    });
+}
+
+function refreshLog() {
+  fetch("{{ url_for('sms_log') }}")
+    .then(r => r.json())
+    .then(data => {
+      if (!data.log.length) return;
+      let rows = data.log.map(e => `
+        <tr class="${e.success ? 'table-success' : 'table-danger'}">
+          <td class="text-muted small">${e.time}</td>
+          <td><span class="badge bg-secondary">${e.provider}</span></td>
+          <td class="small">${e.phone}</td>
+          <td class="small">${e.message}</td>
+          <td>${e.success
+            ? '<span class="text-success"><i class="bi bi-check-circle"></i> Sent</span>'
+            : `<span class="text-danger"><i class="bi bi-x-circle"></i> Failed<small class="d-block">${e.error||''}</small></span>`
+          }</td>
+        </tr>`).join('');
+      document.getElementById('sms-log-body').innerHTML = `
+        <div class="table-responsive">
+          <table class="table table-sm table-hover mb-0 small">
+            <thead class="table-light">
+              <tr><th>Time</th><th>Provider</th><th>To</th><th>Message</th><th>Result</th></tr>
+            </thead><tbody>${rows}</tbody>
+          </table>
+        </div>`;
+    });
+}
+
+// Set initial state
+document.addEventListener('DOMContentLoaded', toggleProviderHints);
+</script>
+{% endblock %}

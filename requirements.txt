@@ -1,0 +1,13 @@
+Flask
+Flask-SQLAlchemy
+Flask-Login
+Flask-Mail
+Flask-CORS
+Werkzeug
+reportlab
+gunicorn
+africastalking
+APScheduler
+twilio
+firebase-admin
+psycopg2-binary
